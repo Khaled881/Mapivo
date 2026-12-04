@@ -1,9 +1,30 @@
-﻿# Changelog
+# Changelog
 
 ## 1.0.1.2
 
 ### Fixed
 
+- **Crashes in some games (Blur, Cars 2, PES and similar)** — the game crashed
+  with `0xc0000005` inside its own exe when releasing the DirectInput object.
+  Root cause: the system `Release` reads a DWORD **before the vtable** (the
+  adjustor); copying the vtable into a separate array made that slot garbage.
+  The vtable is now patched **in place** (with `VirtualProtect`) and the COM
+  object is left untouched.
+- **Device class detection in EnumDevices** — some games call `EnumDevices`
+  with `DI8DEVCLASS_GAMECTRL = 4` rather than `DI8DEVTYPE_*` (> 0x14). The
+  class-4 path used to return zero pads, so the game read a NULL pointer and
+  crashed. Class 4 now correctly enumerates game controllers.
+- **Calling-convention crash** — every virtual-pad COM method is now
+  `__stdcall`; cdecl corrupted the stack (ESP) and crashed.
+
+- **Controllers not working in some games** — the virtual DirectInput pad is
+  now complete: `EnumObjects` returns 39 objects (6 axes, 1 POV, 32 buttons)
+  with correct type/offset/flags. `GetProperty` and `GetCapabilities` fill in
+  the real axis range and force-feedback bits (a pointer bug on `DIPROP_RANGE`
+  used to crash). Vibration is forwarded through `XInputSetState` to the
+  physical pad, Z/Rz map to the triggers and the POV maps to the d-pad. The
+  profile is re-read on every `EnumDevices`, so settings changes apply without
+  relaunching the game.
 - **Settings/config tools crashing in the game folder (PES 2012/2013 and
   similar)** — the proxy DLLs sit in the game folder, so Windows loads them
   into *every* exe there. Inside `settings.exe` the dinput8 proxy hid all
@@ -22,9 +43,20 @@
 - Stale proxy DLLs from an earlier install are removed, so switching a game
   from one XInput variant to another no longer leaves the old DLL behind.
 
+### Improvements
+
+- **Host-gate architecture to prevent bugs** — each proxy (xinput and dinput8)
+  reads a `host=` line from `mapivo.ini` and only acts inside the exe the
+  profile was installed for. In any other exe in the game folder
+  (`settings.exe`, launchers, crash reporters) it passes through untouched, so
+  those tools no longer crash and still see the real controllers.
+- **Reverse DirectInput-to-XInput bridge** — a physical DirectInput pad now
+  also appears in a virtual XInput slot, so games that poll only XInput slot 0
+  receive the second pad too.
+
 ### Notes
 
-- Everything from 1.0.1.1 is included.
+- Everything from 1.0.1.1 and earlier is included.
 
 ## 1.0.1.1
 

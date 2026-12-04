@@ -76,27 +76,33 @@ public static class GameLauncher
         var srcDir = Path.GetDirectoryName(dllPath);
         if (srcDir == null) { error = "Bad hook path"; return false; }
 
-        // Only the DLLs the exe actually imports. Dropping every xinput variant
-        // plus dinput8.dll into a folder that only wanted one of them is what
-        // some game loaders/anti-tamper reject at startup.
+        // Only the XInput DLLs the exe actually imports. Dropping every xinput
+        // variant into a folder that only wanted one of them is what some game
+        // loaders/anti-tamper reject at startup.
+        // DirectInput games get the dinput8 proxy too (see below): it publishes
+        // a fully-described virtual pad and forwards its state to the XInput
+        // proxy. Games that only use XInput never touch it.
         // A launcher exe imports neither API, so look at its sibling game exe.
         var srcExe = PeArchitectureReader.ResolveImportSource(exePath);
         var wanted = new List<string>();
         foreach (var n in PeArchitectureReader.FindXInputImports(srcExe))
             wanted.Add(n);
-        if (PeArchitectureReader.ImportsDll(srcExe, "dinput8.dll"))
-            wanted.Add("dinput8.dll");
         if (!wanted.Exists(n => n.StartsWith("xinput", StringComparison.OrdinalIgnoreCase)))
         {
             // No XInput import, yet the game names an XInput DLL at runtime
             // (PES2012 loads xinput1_1.dll by name). Without an XInput proxy the
             // virtual pad never reaches the game, so proxy that name too and let
-            // it load us instead. dinput8 stays: its proxy hides the real pad so
-            // the game does not see the controller twice.
+            // it load us instead.
             var dyn = PeArchitectureReader.DynamicXInputReference(srcExe);
             if (dyn.Length > 0)
                 wanted.Add(dyn);
         }
+        // DirectInput games that must see the virtual/second pad get the dinput8
+        // proxy too. It exposes one virtual DirectInput gamepad per XInput-bound
+        // slot and forwards vibration, so the game can keep reading DirectInput
+        // while the pad is delivered through the XInput proxy underneath.
+        if (PeArchitectureReader.ImportsDll(srcExe, "dinput8.dll"))
+            wanted.Add("dinput8.dll");
         if (wanted.Count == 0) wanted.Add(Path.GetFileName(dllPath));
 
         try
@@ -149,6 +155,7 @@ public static class GameLauncher
             return false;
         }
     }
+
 
     public static bool RemoveHook(string exePath, out string error)
     {

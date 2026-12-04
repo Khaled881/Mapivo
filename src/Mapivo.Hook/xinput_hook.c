@@ -103,6 +103,7 @@ static int g_devFf[4];           // DirectInput reports force feedback
 
 static void Log(const char *msg);
 static void BuildRoute(int slot);
+static void EnsureLoaded(void);
 
 static void InitDefaults(void)
 {
@@ -1035,7 +1036,7 @@ static void *RealProc(const char *name)
 // through, so they still see the real controllers and do not crash.
 static int HostActive(void)
 {
-    if (g_hostChecked) return g_hostActive;
+    if (g_hostChecked && loaded == 2) return g_hostActive;
     g_hostChecked = 1;
     if (!g_host[0]) { g_hostActive = 1; return g_hostActive; }
     char self[MAX_PATH], *n;
@@ -1122,7 +1123,7 @@ static void Log(const char *msg)
     char *slash = strrchr(path, '\\');
     if (slash) *(slash + 1) = 0;
     strcat(path, "mapivo-hook.log");
-    HANDLE h = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL,
+    HANDLE h = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                            OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return;
     SetFilePointer(h, 0, NULL, FILE_END);
@@ -1135,6 +1136,42 @@ static void Log(const char *msg)
     DWORD w;
     WriteFile(h, line, (DWORD)strlen(line), &w, NULL);
     CloseHandle(h);
+}
+
+/* ---------------- poll / mapping diagnostics ---------------- */
+/* Per-slot call counters for XInputGetState (kind 0) and
+   XInputGetCapabilities (kind 1). Dumped once a second so we can tell which
+   user indices the game actually polls. Logged BEFORE idx is rewritten. */
+static volatile LONG g_cnt[4][2];
+static volatile LONG g_oob[2];
+static DWORD g_cnt_t0;
+
+static void Tick(int kind, DWORD idx)
+{
+    if (idx <= 3) InterlockedIncrement(&g_cnt[idx][kind]);
+    else          InterlockedIncrement(&g_oob[kind]);
+
+    DWORD now = GetTickCount();
+    if (!g_cnt_t0) { g_cnt_t0 = now; return; }
+    if (now - g_cnt_t0 < 1000) return;
+    g_cnt_t0 = now;
+
+    char m[300];
+    wsprintfA(m,
+        "poll/s STATE s0=%ld s1=%ld s2=%ld s3=%ld oob=%ld | CAPS s0=%ld s1=%ld s2=%ld s3=%ld oob=%ld",
+        g_cnt[0][0], g_cnt[1][0], g_cnt[2][0], g_cnt[3][0], g_oob[0],
+        g_cnt[0][1], g_cnt[1][1], g_cnt[2][1], g_cnt[3][1], g_oob[1]);
+    for (int i = 0; i < 4; i++) { g_cnt[i][0]=0; g_cnt[i][1]=0; }
+    g_oob[0]=0; g_oob[1]=0;
+    Log(m);
+
+    char d[220];
+    wsprintfA(d, "map s0=%d/%s s1=%d/%s s2=%d/%s s3=%d/%s",
+        map[0], diToken[0][0] ? diToken[0] : "xi",
+        map[1], diToken[1][0] ? diToken[1] : "xi",
+        map[2], diToken[2][0] ? diToken[2] : "xi",
+        map[3], diToken[3][0] ? diToken[3] : "xi");
+    Log(d);
 }
 
 static int TargetIndex(const char *name)
@@ -1161,6 +1198,7 @@ static int SourceAllowed(const char *name, int directInput)
 static unsigned long long g_cfgStamp;
 static void ReadConfig(void)
 {
+    Log("readconfig enter");
     InitDefaults();
 
     char path[MAX_PATH];
@@ -1170,8 +1208,10 @@ static void ReadConfig(void)
     strcat(path, "mapivo.ini");
 
     char buf[4096] = { 0 };
-    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+    Log("readconfig: opening ini");
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    Log(h == INVALID_HANDLE_VALUE ? "readconfig: open FAILED" : "readconfig: open ok");
     if (h == INVALID_HANDLE_VALUE) {
         g_cfgStamp = 0;
         cfgPresent = 0;
@@ -1185,6 +1225,7 @@ static void ReadConfig(void)
     DWORD rd = 0;
     ReadFile(h, buf, sizeof(buf) - 1, &rd, NULL);
     CloseHandle(h);
+    Log("readconfig: read done");
 
     char *line = buf;
     while (line && *line) {
@@ -1198,6 +1239,7 @@ static void ReadConfig(void)
             char *v = line + 5;
             Trim(v);
             lstrcpynA(g_host, v, sizeof g_host);
+            line = next;
             continue;
         }
         if (line[0] >= '0' && line[0] <= '3' && line[1] == '.') {
@@ -1267,13 +1309,45 @@ static void WatchConfig(void)
     if (stamp != g_cfgStamp) ReadConfig();
 }
 
+static int g_summaryLogged;
+
+// Read mapivo.ini exactly once, on whichever thread gets here first. Hook calls
+// reach this from the game's own thread, where no loader lock is held, so the
+// config read cannot block (a thread spawned from DllMain can, which is why the
+// old code got stuck right after "readconfig enter" and never applied the ini).
+static void EnsureLoaded(void)
+{
+    if (loaded == 2) return;
+    // Claim the load so ReadConfig never runs twice.
+    if (InterlockedCompareExchange((volatile LONG *)&loaded, 1, 0) != 0)
+    {
+        // Another thread owns the load. Wait only briefly: if it is stuck (the
+        // DllMain thread can block on the loader lock), fall through with the
+        // defaults rather than freezing the game inside a hook call.
+        for (int i = 0; i < 50 && loaded != 2; i++) Sleep(1);
+        Log(loaded == 2 ? "ensure: waiter got config" : "ensure: waiter timed out");
+        return;
+    }
+    Log("ensure: this thread owns the load");
+    ReadConfig();
+    InterlockedExchange((volatile LONG *)&loaded, 2);
+    Log("ensure: load finished");
+}
+
+// The thread only starts the heavy per-device work (DirectInput CreateDevice,
+// HID open). Reading mapivo.ini is NOT done here at all: this thread is created
+// inside DllMain, and CreateFileA on it blocks on the loader lock the game holds
+// during startup, which is exactly the hang we chased. The first hook call (on
+// the game's own thread) calls EnsureLoaded instead.
 static DWORD WINAPI InitThread(LPVOID p)
 {
     (void)p;
-    if (!loaded) { loaded = 1; ReadConfig(); }
-    if (loaded == 1)
+    Log("initthread enter");
+    // Leave the config to the hook threads. This thread may still run the
+    // summary below with defaults if it wins the race; that is cosmetic only.
+    if (!g_summaryLogged)
     {
-        loaded = 2;   // summary once per DLL copy
+        g_summaryLogged = 1;
         Log("===== mapivo start: slot summary =====");
         {
             char hm[MAX_PATH], *hbase, sm[360];
@@ -1328,6 +1402,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         g_self = inst;
         DisableThreadLibraryCalls(inst);
         HANDLE t = CreateThread(NULL, 0, InitThread, NULL, 0, NULL);
+        Log(t ? "dllmain: init thread created" : "dllmain: CreateThread FAILED");
         if (t) CloseHandle(t);
     }
     return TRUE;
@@ -2058,6 +2133,24 @@ static int ActiveXInputSlot(void)
     return -1;
 }
 
+// Log the slot mapping only when it differs from the last snapshot, so a
+// config reload or a stray AutoAssign that wipes diToken is visible.
+static void SnapshotDi(const char *tag)
+{
+    char cur[200];
+    wsprintfA(cur, "%d/%s %d/%s %d/%s %d/%s",
+        map[0], diToken[0][0] ? diToken[0] : "xi",
+        map[1], diToken[1][0] ? diToken[1] : "xi",
+        map[2], diToken[2][0] ? diToken[2] : "xi",
+        map[3], diToken[3][0] ? diToken[3] : "xi");
+    static char prev[200];
+    if (strcmp(cur, prev) == 0) return;
+    lstrcpynA(prev, cur, sizeof prev);
+    char m[256];
+    wsprintfA(m, "map[%s] %s", tag, cur);
+    Log(m);
+}
+
 // A pad on a DirectInput slot can take rumble as a HID output report even when
 // DirectInput force feedback is unavailable.
 static int PadHasHidRumble(int slot)
@@ -2115,9 +2208,13 @@ DWORD WINAPI XInputGetState(DWORD idx, PAD_STATE *s)
     static unsigned long long tick;
     if (!real) real = (PFN_GETSTATE)RealProc("XInputGetState");
     HMODULE mod = NULL; mod = RealModule(); (void)mod;
+    EnsureLoaded();
     if (!HostActive()) return real ? real(idx, s) : 1167;
 
+    Tick(0, idx);
+    SnapshotDi("state.before");
     AutoMaybe();
+    SnapshotDi("state.after");
 
     // An index the game polls but the mapping left empty answers with the
     // pad the player actually uses, so the game sees a controller there.
@@ -2180,6 +2277,7 @@ DWORD WINAPI XInputSetState(DWORD idx, PAD_VIBRATION *v)
     static PFN_SETSTATE real;
     if (!real) real = (PFN_SETSTATE)RealProc("XInputSetState");
     HMODULE mod = NULL; mod = RealModule(); (void)mod;
+    EnsureLoaded();
     if (!HostActive()) return real ? real(idx, v) : 1167;
     AutoMaybe();
 
@@ -2348,8 +2446,12 @@ DWORD WINAPI XInputGetCapabilities(DWORD idx, DWORD f, void *c)
     static PFN_GETCAPS real;
     if (!real) real = (PFN_GETCAPS)RealProc("XInputGetCapabilities");
     HMODULE mod = NULL; mod = RealModule(); (void)mod;
+    EnsureLoaded();
     if (!HostActive()) return real ? real(idx, f, c) : 1167;
+    Tick(1, idx);
+    SnapshotDi("caps.before");
     AutoMaybe();
+    SnapshotDi("caps.after");
 
     // Report the same capabilities for an index the game polls even when the
     // mapping left it empty, otherwise the game thinks no pad is attached
@@ -2431,6 +2533,7 @@ DWORD WINAPI XInputGetBatteryInformation(DWORD i, BYTE t, void *b)
     static PFN_GENERIC f;
     if (!f) f = (PFN_GENERIC)RealProc("XInputGetBatteryInformation");
     HMODULE mod = NULL; mod = RealModule(); (void)mod;
+    EnsureLoaded();
     if (!HostActive()) return f ? f(i, t, b) : 1167;
     if (i > 3) return 1167;
     if (diToken[i][0]) {
@@ -2448,6 +2551,7 @@ DWORD WINAPI XInputGetKeystroke(DWORD i, DWORD f2, void *k)
     static PFN_GENERIC f;
     if (!f) f = (PFN_GENERIC)RealProc("XInputGetKeystroke");
     HMODULE mod = NULL; mod = RealModule(); (void)mod;
+    EnsureLoaded();
     if (!HostActive()) return f ? f(i, f2, k) : 1167;
     if (i > 3) return 1167;
     if (diToken[i][0]) return 1167;
@@ -2462,6 +2566,7 @@ DWORD WINAPI XInputGetDSoundAudioDeviceGuids(DWORD i, void *r, void *c)
     static F f;
     if (!f) f = (F)RealProc("XInputGetDSoundAudioDeviceGuids");
     HMODULE mod = NULL; mod = RealModule(); (void)mod;
+    EnsureLoaded();
     if (!HostActive()) return f ? f(i, r, c) : 1167;
     if (i > 3) return 1167;
     if (diToken[i][0]) return 1167;
