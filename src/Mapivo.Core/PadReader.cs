@@ -482,16 +482,17 @@ public static class PadReader
             if (!_ff) return false;
             if (!EnsureEffect()) return false;
 
-            IntPtr cfp = IntPtr.Zero, hdr = IntPtr.Zero;
+            IntPtr cfp = IntPtr.Zero, effp = IntPtr.Zero, axes = IntPtr.Zero, dir = IntPtr.Zero;
             try
             {
                 cfp = Marshal.AllocHGlobal(4);
                 Marshal.WriteInt32(cfp, 0, Math.Clamp(magnitude, 0, 10000)); // DICONSTANTFORCE.lMagnitude
-                hdr = Marshal.AllocHGlobal(32);
-                Marshal.WriteInt32(hdr, 0, 32);               // dwSize
-                Marshal.WriteInt32(hdr, 4, 4);                // cbTypeSpecificParams
-                Marshal.WriteIntPtr(hdr, 8, cfp);             // lpvTypeSpecificParams
-                if (_setParams(_eff, hdr, 0x00000080) != 0) return false;   // DIEP_TYPESPECIFICPARAMS
+                axes = Marshal.AllocHGlobal(4);
+                dir = Marshal.AllocHGlobal(4);
+                Marshal.WriteInt32(axes, 0, 0);   // DIJOFS_X
+                Marshal.WriteInt32(dir, 0, 0);
+                effp = AllocDIEffect(axes, dir, cfp);
+                if (_setParams(_eff, effp, 0x00000080) != 0) return false;   // DIEP_TYPESPECIFICPARAMS
                 if (_start(_eff, 1, 0) != 0) return false;
                 Thread.Sleep(ms);
                 _stop(_eff);
@@ -500,7 +501,9 @@ public static class PadReader
             finally
             {
                 if (cfp != IntPtr.Zero) Marshal.FreeHGlobal(cfp);
-                if (hdr != IntPtr.Zero) Marshal.FreeHGlobal(hdr);
+                if (axes != IntPtr.Zero) Marshal.FreeHGlobal(axes);
+                if (dir != IntPtr.Zero) Marshal.FreeHGlobal(dir);
+                if (effp != IntPtr.Zero) Marshal.FreeHGlobal(effp);
             }
         }
 
@@ -509,22 +512,25 @@ public static class PadReader
         {
             if (!_ff) return false;
             if (!EnsureEffect()) return false;
-            IntPtr cfp = IntPtr.Zero, hdr = IntPtr.Zero;
+            IntPtr cfp = IntPtr.Zero, effp = IntPtr.Zero, axes = IntPtr.Zero, dir = IntPtr.Zero;
             try
             {
                 cfp = Marshal.AllocHGlobal(4);
                 Marshal.WriteInt32(cfp, 0, Math.Clamp(magnitude, 0, 10000));
-                hdr = Marshal.AllocHGlobal(32);
-                Marshal.WriteInt32(hdr, 0, 32);
-                Marshal.WriteInt32(hdr, 4, 4);
-                Marshal.WriteIntPtr(hdr, 8, cfp);
-                if (_setParams(_eff, hdr, 0x00000080) != 0) return false;
+                axes = Marshal.AllocHGlobal(4);
+                dir = Marshal.AllocHGlobal(4);
+                Marshal.WriteInt32(axes, 0, 0);   // DIJOFS_X
+                Marshal.WriteInt32(dir, 0, 0);
+                effp = AllocDIEffect(axes, dir, cfp);
+                if (_setParams(_eff, effp, 0x00000080) != 0) return false;
                 return _start(_eff, 1, 0) == 0;
             }
             finally
             {
                 if (cfp != IntPtr.Zero) Marshal.FreeHGlobal(cfp);
-                if (hdr != IntPtr.Zero) Marshal.FreeHGlobal(hdr);
+                if (axes != IntPtr.Zero) Marshal.FreeHGlobal(axes);
+                if (dir != IntPtr.Zero) Marshal.FreeHGlobal(dir);
+                if (effp != IntPtr.Zero) Marshal.FreeHGlobal(effp);
             }
         }
 
@@ -536,40 +542,26 @@ public static class PadReader
         bool EnsureEffect()
         {
             if (_eff != IntPtr.Zero) return true;
+            IntPtr eff = IntPtr.Zero, axes = IntPtr.Zero, dir = IntPtr.Zero, cf = IntPtr.Zero;
+            try
             {
-                IntPtr eff = IntPtr.Zero, axes = IntPtr.Zero, dir = IntPtr.Zero, cf = IntPtr.Zero;
-                try
-                {
-                    eff = Marshal.AllocHGlobal(DIEFFECT_SIZE);
-                    axes = Marshal.AllocHGlobal(4);
-                    dir = Marshal.AllocHGlobal(4);
-                    cf = Marshal.AllocHGlobal(4);
-                    Marshal.WriteInt32(axes, 0, 0);                       // DIJOFS_X
-                    Marshal.WriteInt32(dir, 0, 0);                        // direction 0
-                    Marshal.WriteInt32(cf, 0, 0);                         // initial magnitude
-                    Marshal.WriteInt32(eff, 0, DIEFFECT_SIZE);            // dwSize
-                    Marshal.WriteInt32(eff, 4, 0x00000101);               // CARTESIAN | OBJECTOFFSETS
-                    Marshal.WriteInt32(eff, 8, unchecked((int)0x7FFFFFFF)); // dwDuration INFINITE
-                    Marshal.WriteInt32(eff, 12, 0);                       // dwSamplePeriod
-                    Marshal.WriteInt32(eff, 16, 10000);                   // dwGain
-                    Marshal.WriteInt32(eff, 20, 0x00FFFFFF);              // DIEB_NOTRIGGER
-                    Marshal.WriteInt32(eff, 24, 1);                       // cAxes
-                    Marshal.WriteIntPtr(eff, 28, axes);                   // rgdwAxes
-                    Marshal.WriteIntPtr(eff, 36, dir);                    // rglDirection
-                    Marshal.WriteInt32(eff, 44, 0x00000080);              // dwFlags DIEFF_OBJECTIDS
-                    Marshal.WriteInt32(eff, 48, 4);                       // cbTypeSpecificParams
-                    Marshal.WriteIntPtr(eff, 56, cf);                     // lpvTypeSpecificParams
-                    var kind = GuidConstantForce;
-                    if (_createEffect(_vt, ref kind, eff, out _eff, IntPtr.Zero) != 0 || _eff == IntPtr.Zero)
-                    { _eff = IntPtr.Zero; return false; }
-                }
-                finally
-                {
-                    if (eff != IntPtr.Zero) Marshal.FreeHGlobal(eff);
-                    if (axes != IntPtr.Zero) Marshal.FreeHGlobal(axes);
-                    if (dir != IntPtr.Zero) Marshal.FreeHGlobal(dir);
-                    if (cf != IntPtr.Zero) Marshal.FreeHGlobal(cf);
-                }
+                axes = Marshal.AllocHGlobal(4);
+                dir = Marshal.AllocHGlobal(4);
+                cf = Marshal.AllocHGlobal(4);
+                Marshal.WriteInt32(axes, 0, 0);   // DIJOFS_X
+                Marshal.WriteInt32(dir, 0, 0);     // direction 0
+                Marshal.WriteInt32(cf, 0, 0);      // initial magnitude
+                eff = AllocDIEffect(axes, dir, cf);
+                var kind = GuidConstantForce;
+                if (_createEffect(_vt, ref kind, eff, out _eff, IntPtr.Zero) != 0 || _eff == IntPtr.Zero)
+                { _eff = IntPtr.Zero; return false; }
+            }
+            finally
+            {
+                if (eff != IntPtr.Zero) Marshal.FreeHGlobal(eff);
+                if (axes != IntPtr.Zero) Marshal.FreeHGlobal(axes);
+                if (dir != IntPtr.Zero) Marshal.FreeHGlobal(dir);
+                if (cf != IntPtr.Zero) Marshal.FreeHGlobal(cf);
             }
             return _eff != IntPtr.Zero;
         }
@@ -678,7 +670,53 @@ public static class PadReader
         }
     }
 
-    const int DIEFFECT_SIZE = 64;
+    [StructLayout(LayoutKind.Sequential)]
+    struct DIEFFECT
+    {
+        public uint dwSize;
+        public uint dwFlags;
+        public uint dwDuration;
+        public uint dwSamplePeriod;
+        public uint dwGain;
+        public uint dwTriggerButton;
+        public uint dwTriggerRepeatInterval;
+        public uint cAxes;
+        public IntPtr rgdwAxes;
+        public IntPtr rglDirection;
+        public IntPtr lpEnvelope;
+        public uint cbTypeSpecificParams;
+        public IntPtr lpvTypeSpecificParams;
+        public uint dwStartDelay;
+    }
+
+    // DirectInput's DIEFFECT is larger on x64 (88 bytes) than on x86 (56) because
+    // it carries three pointers. Marshal the real struct so dwSize and every
+    // field offset are correct; the previous hand-coded 64-byte/32-bit layout
+    // made CreateEffect/SetParameters fail silently on 64-bit.
+    static IntPtr AllocDIEffect(IntPtr axes, IntPtr dir, IntPtr cf)
+    {
+        var de = new DIEFFECT
+        {
+            dwSize = (uint)Marshal.SizeOf<DIEFFECT>(),
+            dwFlags = 0x00000101,          // DIEFF_CARTESIAN | DIEFF_OBJECTOFFSETS
+            dwDuration = 0x7FFFFFFF,       // INFINITE
+            dwSamplePeriod = 0,
+            dwGain = 10000,
+            dwTriggerButton = 0xFFFFFFFF,  // DIEB_NOTRIGGER
+            dwTriggerRepeatInterval = 0,
+            cAxes = 1,
+            rgdwAxes = axes,
+            rglDirection = dir,
+            lpEnvelope = IntPtr.Zero,
+            cbTypeSpecificParams = 4,
+            lpvTypeSpecificParams = cf,
+            dwStartDelay = 0,
+        };
+        IntPtr p = Marshal.AllocHGlobal(Marshal.SizeOf<DIEFFECT>());
+        Marshal.StructureToPtr(de, p, false);
+        return p;
+    }
+
     static readonly Guid GuidConstantForce = new("13541C20-8E33-11D0-9AD0-00A0C9A06E35");
 
     static readonly Guid GuidX = new("A36D02E0-C9F3-11CF-BFC7-444553540000");

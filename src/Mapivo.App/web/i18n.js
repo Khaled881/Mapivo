@@ -112,6 +112,7 @@ const I18N = {
     'mapping.vibOff': 'Vibration: off',
     'mapping.vibOn': 'Vibration: on',
     'mapping.vibBuzzing': 'Vibration: buzzing',
+    'mapping.vibNo': 'Vibration: not supported',
     'mapping.mapTitle': 'Per-game button map',
     'mapping.saveGame': 'Save to game',
     'mapping.pickText': 'Pick the physical button each virtual control should use. Default = same name.',
@@ -149,7 +150,7 @@ const I18N = {
     'mapping.waitPress': 'Press a button on the pad…',
     'mapping.bindTitle': 'Bind: {target}',
     'mapping.bindSub': 'Press the physical control you want to use for this target. The first new input wins.',
-    'mapping.noRumble': 'This pad has no rumble',
+    'mapping.noRumble': 'This pad does not support vibration',
 
     'profiles.title': 'Profiles',
     'profiles.sub': 'One JSON profile per game, stored independently so games never share settings.',
@@ -430,6 +431,7 @@ const I18N = {
     'mapping.vibOff': 'ویبره: خاموش',
     'mapping.vibOn': 'ویبره: روشن',
     'mapping.vibBuzzing': 'ویبره: در حال لرزش',
+    'mapping.vibNo': 'ویبره: پشتیبانی نمی‌شود',
     'mapping.mapTitle': 'نقشه دکمه‌های این بازی',
     'mapping.saveGame': 'ذخیره در بازی',
     'mapping.pickText': 'دکمه فیزیکی‌ای را انتخاب کن که هر کنترل مجازی استفاده کند. پیش‌فرض = همان نام.',
@@ -467,7 +469,7 @@ const I18N = {
     'mapping.waitPress': 'یک دکمه روی دسته بزن…',
     'mapping.bindTitle': 'اتصال: {target}',
     'mapping.bindSub': 'کنترلی که می‌خواهی برای این مورد استفاده شود را روی دسته فشار بده. اولین ورودی جدید ثبت می‌شود.',
-    'mapping.noRumble': 'این دسته ویبره ندارد',
+    'mapping.noRumble': 'این دسته از ویبره پشتیبانی نمی‌کند',
 
     'profiles.title': 'پروفایل‌ها',
     'profiles.sub': 'برای هر بازی یک پروفایل JSON جدا ذخیره می‌شود تا بازی‌ها تنظیمات هم را ندزدند.',

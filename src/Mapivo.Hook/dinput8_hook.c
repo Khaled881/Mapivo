@@ -440,8 +440,8 @@ static HRESULT __stdcall Fe_GetEffectGuid(void *s, GUID *g) { (void)s; if (g) me
 static HRESULT __stdcall Fe_GetParameters(void *s, void *p, DWORD f) { (void)s; (void)p; (void)f; return DI_OK; }
 
 #ifdef _WIN64
-#define EFF_CB_OFF 56
-#define EFF_TP_OFF 64
+#define EFF_CB_OFF 64
+#define EFF_TP_OFF 72
 #else
 #define EFF_CB_OFF 44
 #define EFF_TP_OFF 48

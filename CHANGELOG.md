@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.1.3
+
+### Fixed
+
+- **Vibration not working on some DirectInput pads** - pads that report force
+  feedback but have no HID output report (e.g. TWIN USB JOYSTICK) showed
+  "Vibration on" in the test but never actually vibrated. The force-feedback
+  structure was built with 32-bit offsets even in the 64-bit build, so the
+  effect was rejected silently. It is now sized and filled correctly for
+  64-bit, so vibration reaches the real motors.
+- **Vibration dead in 64-bit games** - the DirectInput proxy read the effect
+  parameters at the wrong offsets on 64-bit, so the game's rumble request
+  produced no magnitude. Offsets are now correct for 64-bit; 32-bit games were
+  already fine.
+
+### Improved
+
+- **Honest vibration status** - a controller that physically has no rumble now
+  shows "Vibration: not supported" and its per-slot vibration switch is
+  disabled, instead of a misleading "on"/"off" toggle.
+
+### Notes
+
+- All changes from 1.0.1.2 and earlier are included.
+
 ## 1.0.1.2
 
 ### Fixed

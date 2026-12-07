@@ -1,6 +1,6 @@
-﻿#define AppName "Mapivo"
+#define AppName "Mapivo"
 
-#define AppVersion "1.0.1.2"
+#define AppVersion "1.0.1.3"
 
 #define AppPublisher "Mapivo"
 

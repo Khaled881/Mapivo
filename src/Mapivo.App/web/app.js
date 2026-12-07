@@ -302,8 +302,8 @@ function slotHtml(s, idx) {
     <div class="slot${offline ? ' offline' : ''}" data-idx="${idx}">
       <div class="slot-top">
         <span class="slot-lbl">${esc(T('mapping.virtual', { n: idx + 1 }))}${offline ? ' <em class="off">' + esc(T('mapping.offline')) + '</em>' : ''}</span>
-        <label class="switch" title="${esc(T('priority.vibration'))}">
-          <input type="checkbox" data-vib="${idx}"${s.vib ? ' checked' : ''}><span></span>
+        <label class="switch" title="${esc(s.connected && !s.canVib ? T('mapping.noRumble') : T('priority.vibration'))}">
+          <input type="checkbox" data-vib="${idx}"${s.vib ? ' checked' : ''}${s.connected && !s.canVib ? ' disabled' : ''}><span></span>
         </label>
         <button class="btn ghost sm vib-test" data-testvib="${idx}"
           ${s.canVib ? '' : 'disabled'}
@@ -522,7 +522,7 @@ function renderSettings() {
   $('#setStartMin').checked = !!state.settings.startMinimized;
   $('#setDllFolder').value = state.settings.dllFolder || 'DLL';
   $('#setLanguage').value = state.settings.language || getMapivoLang() || 'en';
-  const v = state.settings.version || '1.0.1.2';
+  const v = state.settings.version || '1.0.1.3';
   if ($('#setVersion')) $('#setVersion').textContent = 'v' + v;
   if ($('#setVersionText')) $('#setVersionText').textContent = v;
   if ($('#railVersion')) $('#railVersion').textContent = 'v' + v;
@@ -651,7 +651,7 @@ function renderMapping() {
     ? (pad.name + ' · ' + T(pad.source === 'xinput' ? 'tag.xinput' : 'tag.dinput'))
     : (slot.physical ? T('mapping.savedOffline') : T('mapping.noPadSlot'));
   $('#livePadTag').className = 'tag ' + (pad ? (pad.source === 'xinput' ? 'xinput' : 'di') : 'di');
-  paintVib(pad ? (slot.canVib ? 'on' : 'off') : 'off');
+  paintVib(pad ? (slot.canVib ? 'on' : 'no') : 'off');
 
   const targets = state.mappingTargets && state.mappingTargets.length ? state.mappingTargets
     : TARGET_KEYS_LIST;
@@ -794,7 +794,7 @@ function setVibLevel(l) {
   vibLevel = l;
   const sel = $('#vibLevelSel');
   if (sel && +sel.value !== l) sel.value = String(l);
-  paintVib(vibInfinite ? 'buzz' : (currentSlot().canVib ? 'on' : 'off'));
+  paintVib(vibInfinite ? 'buzz' : vibIdleState());
 }
 function setVibInf(on) {
   vibInfinite = on;
@@ -952,12 +952,18 @@ function renderPad(f, sel = '#padView') {
 function vibLevelName(l) {
   return T(l <= 1 ? 'mapping.vibLow' : l === 2 ? 'mapping.vibMid' : 'mapping.vibHigh');
 }
+function vibIdleState() {
+  const s = currentSlot();
+  return s.canVib ? 'on' : (s.physical ? 'no' : 'off');
+}
 function paintVib(state) {
   const text = state === 'buzz'
     ? (vibInfinite
       ? T('mapping.vibBuzzing') + ' · ' + T('mapping.vibInfinite') + ' (' + vibLevelName(vibLevel) + ')'
       : T('mapping.vibBuzzing') + ' (' + vibLevelName(vibLevel) + ')')
-    : state === 'on' ? T('mapping.vibOn') : T('mapping.vibOff');
+    : state === 'on' ? T('mapping.vibOn')
+    : state === 'no' ? T('mapping.vibNo')
+    : T('mapping.vibOff');
   const cls = 'vib-state ' + (state === 'buzz' ? 'buzz' : state === 'on' ? 'on' : 'off');
   [$('#vibState')].forEach(el => {
     if (!el) return;
@@ -977,7 +983,7 @@ function renderLive(f, padSel = '#padView', gridSel = '#liveGrid') {
   }
   renderPad(f, padSel);
   if (typeof f.vib === 'number' && drvEdit < 0)
-    paintVib(f.vib > 0 ? 'buzz' : (currentSlot().canVib ? 'on' : 'off'));
+    paintVib(f.vib > 0 ? 'buzz' : vibIdleState());
   // Show the *mapped* output: a target lights up when its mapped physical
   // button is pressed, so learning a binding is visibly confirmed here.
   const map = (f && f.map) || activeCtx().map || {};
